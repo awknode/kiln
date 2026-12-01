@@ -497,12 +497,21 @@ fn digital_face(ui: &mut egui::Ui, setter: &ParamSetter, st: &mut St, p: &KilnPa
         let on = cur == i as i32;
         pa.rect_filled(r, 3.0, if on { rgb(0x2b, 0x24, 0x1b) } else if resp.hovered() { rgb(0x1c, 0x18, 0x13) } else { rgb(0x14, 0x11, 0x0e) });
         pa.rect_stroke(r, 3.0, Stroke::new(if on { 1.5_f32 } else { 1.0_f32 }, if on { HEAT } else { rgb(0x2e, 0x27, 0x20) }), StrokeKind::Inside);
-        txt(&pa, r.left_top() + vec2(12.0, 8.0), Align2::LEFT_TOP, ty.0, labb(if ty.0.len() > 10 { 13.5 } else { 16.0 }), if on { rgb(0xff, 0xf6, 0xe8) } else { rgb(0xb8, 0xad, 0x9f) }, 1.5);
-        txt(&pa, r.left_top() + vec2(12.0, 30.0), Align2::LEFT_TOP, ty.2, lab(12.0), if on { rgb(0xcd, 0xbf, 0xa9) } else { rgb(0x7d, 0x72, 0x66) }, 0.5);
-        // tiny curve glyph
+        // tiny curve glyph: same fixed box in every tile's top-right corner
+        let gr = Rect::from_min_size(r.right_top() + vec2(-28.0, 7.0), vec2(20.0, 20.0));
+        // title shrinks until it ends clear of the glyph; subtitle fits the tile
+        let fit = |s: &str, mut sz: f32, bold: bool, room: f32, sp: f32| {
+            while sz > 9.0 && txt_w(&pa, s, if bold { labb(sz) } else { lab(sz) }, sp) > room {
+                sz -= 0.5;
+            }
+            sz
+        };
+        let tsz = fit(ty.0, 16.0, true, gr.left() - 6.0 - (r.left() + 12.0), 1.5);
+        txt(&pa, r.left_top() + vec2(12.0, 8.0), Align2::LEFT_TOP, ty.0, labb(tsz), if on { rgb(0xff, 0xf6, 0xe8) } else { rgb(0xb8, 0xad, 0x9f) }, 1.5);
+        let ssz = fit(ty.2, 12.0, false, r.width() - 20.0, 0.5);
+        txt(&pa, r.left_top() + vec2(12.0, 30.0), Align2::LEFT_TOP, ty.2, lab(ssz), if on { rgb(0xcd, 0xbf, 0xa9) } else { rgb(0x7d, 0x72, 0x66) }, 0.5);
         let g = sat::curve_points(i as i32, 0, 0.4, 9.0, 24);
-        let gr = Rect::from_min_size(r.right_top() + vec2(-30.0, 10.0), vec2(20.0, 24.0));
-        let pts: Vec<Pos2> = g.iter().map(|(x, y)| pos2(gr.left() + (x + 1.0) * 0.5 * gr.width(), gr.center().y - y * gr.height() * 0.5)).collect();
+        let pts: Vec<Pos2> = g.iter().map(|(x, y)| pos2(gr.left() + (x + 1.0) * 0.5 * gr.width(), gr.center().y - y.clamp(-1.0, 1.0) * gr.height() * 0.5)).collect();
         pa.add(Shape::line(pts, Stroke::new(1.4_f32, if on { HEAT } else { al(rgb(0xb8, 0xad, 0x9f), 0.4) })));
         if resp.clicked() {
             set_band_type(setter, p, b, i as i32);
@@ -868,19 +877,26 @@ fn curve_box(ui: &mut egui::Ui, setter: &ParamSetter, st: &mut St, p: &KilnParam
         st.skin.screen_end(pa0, r);
         return;
     }
-    let s = (r.width() - 40.0).min(132.0);
+    // layout, top to bottom: tabs (to +24), curve square, HARMONICS label, bars, H labels
+    let by = r.bottom() - 20.0;
+    let bh = 46.0;
+    let label_y = by - bh - 10.0;
+    let s = (label_y - 10.0 - (r.top() + 32.0)).min(r.width() - 40.0);
     let c = pos2(r.center().x, r.top() + 32.0 + s / 2.0);
+    let sq = Rect::from_center_size(c, vec2(s, s));
+    let full = pa.clone();
+    let pa = pa.with_clip_rect(pa.clip_rect().intersect(sq.expand(2.0)));
     let mx = |x: f32| c.x + x * s / 2.0;
     let my = |y: f32| c.y - y * s / 2.0;
     line(&pa, pos2(mx(-1.0), c.y), pos2(mx(1.0), c.y), pal.grid, 1.0);
     line(&pa, pos2(c.x, my(-1.0)), pos2(c.x, my(1.0)), pal.grid, 1.0);
     dashed(&pa, pos2(mx(-1.0), my(-1.0)), pos2(mx(1.0), my(1.0)), Color32::from_white_alpha(30), 1.0, 2.0, 3.0);
-    let pts: Vec<Pos2> = st.curve.iter().map(|(x, y)| pos2(mx(*x), my(*y))).collect();
+    pa.rect_stroke(sq, 0.0, Stroke::new(1.0_f32, pal.grid), StrokeKind::Inside);
+    let pts: Vec<Pos2> = st.curve.iter().map(|(x, y)| pos2(mx(*x), my(y.clamp(-1.0, 1.0)))).collect();
     polyline(&pa, pts, HEAT, 2.0, pal.glow);
-    let by = r.bottom() - 20.0;
-    let bh = 50.0;
+    let pa = full;
     let bw = (r.width() - 40.0) / 7.0;
-    txt(&pa, pos2(r.left() + 12.0, by - bh - 8.0), Align2::LEFT_CENTER, "HARMONICS", mono(9.0), al(HEAT, 0.75), 1.5);
+    txt(&pa, pos2(r.left() + 20.0, label_y), Align2::LEFT_CENTER, "HARMONICS", mono(9.0), al(HEAT, 0.75), 1.5);
     for k in 2..=8usize {
         let rel = st.harm[k - 1];
         let db = if rel > 1e-5 { 20.0 * rel.log10() } else { -80.0 };
